@@ -1,0 +1,11 @@
+# Whitelist of trusted IP -> MAC bindings.
+# Format:  IP  MAC
+# Lines starting with # are ignored. Blank lines are skipped.
+#
+# When the detector sees a different MAC for any of these IPs it raises
+# the alert severity to CRITICAL (because the user has explicitly said
+# "this is the real MAC for this IP").
+
+192.168.1.1     aa:bb:cc:dd:ee:01    # gateway / router
+192.168.1.42    aa:bb:cc:dd:ee:02    # my laptop
+192.168.1.10    00:1b:21:11:22:33    # NAS box

@@ -1,0 +1,12 @@
+# Advanced Packet Sniffer + ARP Spoofing Detector
+# Python dependencies
+#
+# Install with:
+#     pip install -r requirements.txt
+#
+# Live capture additionally requires:
+#   * Linux:  root  OR  `sudo setcap cap_net_raw,cap_net_admin+eip $(which python3)`
+#   * macOS:  root
+#   * Windows: Npcap (https://npcap.com/) with WinPcap compatibility
+
+scapy>=2.5.0
