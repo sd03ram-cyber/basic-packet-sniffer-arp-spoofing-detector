@@ -2,10 +2,19 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { io, Socket } from 'socket.io-client'
+import { toast } from 'sonner'
 import type { Alert, Binding, Packet, Scenario, Stats } from '@/lib/sniffer-types'
 
 const MAX_PACKETS_CLIENT = 200
 const MAX_ALERTS_CLIENT = 100
+const MAX_TIMELINE_POINTS = 60  // keep last 60 samples (~1 minute at 1s sampling)
+
+export interface TimelinePoint {
+  ts: number            // epoch ms (bucket start)
+  packets: number       // packets seen in this bucket
+  alerts: number        // alerts raised in this bucket
+  critical: number      // critical alerts in this bucket
+}
 
 interface SnifferState {
   connected: boolean
@@ -16,6 +25,7 @@ interface SnifferState {
   alerts: Alert[]
   bindings: Binding[]
   stats: Stats
+  timeline: TimelinePoint[]
 }
 
 const initialStats: Stats = {
@@ -31,6 +41,17 @@ const initialStats: Stats = {
 
 export function useSniffer() {
   const socketRef = useRef<Socket | null>(null)
+  // Track packet & alert counts per second bucket for the timeline chart.
+  // We use refs so the 1-second interval doesn't depend on state updates.
+  const packetCounterRef = useRef(0)
+  const alertCounterRef = useRef(0)
+  const criticalCounterRef = useRef(0)
+  // Track the last seen packet/alert id so we can compute per-bucket deltas.
+  const lastPacketIdRef = useRef(0)
+  const lastAlertIdRef = useRef(0)
+  // Rate-limit toast notifications: one per kind per 3 seconds.
+  const lastToastRef = useRef<Record<string, number>>({})
+
   const [state, setState] = useState<SnifferState>({
     connected: false,
     running: false,
@@ -40,7 +61,15 @@ export function useSniffer() {
     alerts: [],
     bindings: [],
     stats: initialStats,
+    timeline: [],
   })
+
+  // Reset counters when a fresh state arrives (hello / reset events).
+  const resetCounters = useCallback(() => {
+    packetCounterRef.current = 0
+    alertCounterRef.current = 0
+    criticalCounterRef.current = 0
+  }, [])
 
   useEffect(() => {
     const socket = io('/?XTransformPort=3003', {
@@ -64,6 +93,8 @@ export function useSniffer() {
       stats: Stats; bindings: Binding[]; packets: Packet[]; alerts: Alert[];
       running: boolean; scenario: Scenario; macIpThreshold: number
     }) => {
+      lastPacketIdRef.current = payload.packets[0]?.id ?? 0
+      lastAlertIdRef.current = payload.alerts[0]?.id ?? 0
       setState(s => ({
         ...s,
         stats: payload.stats,
@@ -73,10 +104,13 @@ export function useSniffer() {
         running: payload.running,
         scenario: payload.scenario,
         macIpThreshold: payload.macIpThreshold,
+        timeline: [],  // fresh timeline on hello
       }))
     })
 
     socket.on('packet', (pkt: Packet) => {
+      packetCounterRef.current++
+      lastPacketIdRef.current = pkt.id
       setState(s => ({
         ...s,
         packets: [pkt, ...s.packets].slice(0, MAX_PACKETS_CLIENT),
@@ -84,10 +118,26 @@ export function useSniffer() {
     })
 
     socket.on('alert', (alert: Alert) => {
+      alertCounterRef.current++
+      if (alert.severity === 'CRITICAL') criticalCounterRef.current++
+      lastAlertIdRef.current = alert.id
       setState(s => ({
         ...s,
         alerts: [alert, ...s.alerts].slice(0, MAX_ALERTS_CLIENT),
       }))
+      // Fire a toast notification for CRITICAL alerts (rate-limited to 1 per 3s per kind)
+      if (alert.severity === 'CRITICAL') {
+        const dedupKey = `crit-${alert.kind}`
+        const now = Date.now()
+        const last = lastToastRef.current[dedupKey] ?? 0
+        if (now - last > 3000) {
+          lastToastRef.current[dedupKey] = now
+          toast.error(`[${alert.kind}] ${alert.message.slice(0, 120)}${alert.message.length > 120 ? '…' : ''}`, {
+            description: alert.ip ? `IP: ${alert.ip}` : undefined,
+            duration: 6000,
+          })
+        }
+      }
     })
 
     socket.on('bindings', (bindings: Binding[]) => {
@@ -99,12 +149,14 @@ export function useSniffer() {
     })
 
     socket.on('session-started', (p: { scenario: Scenario; macIpThreshold: number }) => {
-      setState(s => ({ ...s, running: true, scenario: p.scenario, macIpThreshold: p.macIpThreshold }))
+      resetCounters()
+      setState(s => ({ ...s, running: true, scenario: p.scenario, macIpThreshold: p.macIpThreshold, timeline: [] }))
     })
     socket.on('session-stopped', (stats: Stats) => {
       setState(s => ({ ...s, running: false, stats }))
     })
     socket.on('session-reset', (p: { packets: Packet[]; alerts: Alert[]; bindings: Binding[]; stats: Stats }) => {
+      resetCounters()
       setState(s => ({
         ...s,
         packets: p.packets,
@@ -112,6 +164,7 @@ export function useSniffer() {
         bindings: p.bindings,
         stats: p.stats,
         running: false,
+        timeline: [],
       }))
     })
     socket.on('scenario-changed', (sc: Scenario) => {
@@ -124,11 +177,33 @@ export function useSniffer() {
       setState(s => ({ ...s, alerts: [] }))
     })
 
+    // Sample timeline once per second while running.
+    const interval = setInterval(() => {
+      setState((s) => {
+        if (!s.running) return s
+        const now = Date.now()
+        const bucket: TimelinePoint = {
+          ts: now,
+          packets: packetCounterRef.current,
+          alerts: alertCounterRef.current,
+          critical: criticalCounterRef.current,
+        }
+        // Reset bucket counters
+        packetCounterRef.current = 0
+        alertCounterRef.current = 0
+        criticalCounterRef.current = 0
+        const next = [...s.timeline, bucket]
+        if (next.length > MAX_TIMELINE_POINTS) next.shift()
+        return { ...s, timeline: next }
+      })
+    }, 1000)
+
     return () => {
       socket.disconnect()
       socketRef.current = null
+      clearInterval(interval)
     }
-  }, [])
+  }, [resetCounters])
 
   const start = useCallback(() => socketRef.current?.emit('start'), [])
   const stop = useCallback(() => socketRef.current?.emit('stop'), [])

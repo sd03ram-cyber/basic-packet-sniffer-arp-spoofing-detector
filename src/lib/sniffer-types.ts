@@ -88,3 +88,27 @@ export const ALERT_SEVERITY_STYLES = {
   WARN:     { fg: 'text-amber-300',   bg: 'bg-amber-500/10  border-amber-500/40',  badge: 'bg-amber-500/20  text-amber-300  border-amber-500/40' },
   INFO:     { fg: 'text-sky-300',     bg: 'bg-sky-500/10    border-sky-500/40',    badge: 'bg-sky-500/20    text-sky-300    border-sky-500/40' },
 }
+
+// Actionable remediation advice for each alert kind.
+export const REMEDIATION_TIPS: Record<string, string> = {
+  BINDING_CHANGED:
+    'Verify with the host owner whether the MAC change was intentional (e.g. NIC swap, DHCP renewal). If not, isolate the new MAC and inspect the switch port for an unauthorized device.',
+  ETHER_ARP_MAC_MISMATCH:
+    'Block the source MAC at the switch port. This is a strong signal of a raw-packet ARP spoofer. Check for tools like arpspoof or Ettercap running on the network.',
+  MAC_MANY_IPS:
+    'Immediately isolate this MAC — it is impersonating multiple hosts, likely the gateway. Enable Dynamic ARP Inspection (DAI) and port security on the switch.',
+  GRATUITOUS_ARP:
+    'Correlate with DHCP logs to confirm the sender is legitimate. If not, block the MAC. Consider deploying ARPWatch or arpon on critical segments.',
+}
+
+// Tooltips explaining each alert kind in plain English.
+export const ALERT_KIND_DESCRIPTIONS: Record<string, string> = {
+  BINDING_CHANGED:
+    'The IP-to-MAC mapping observed on the wire has changed since the previous capture. Either a legitimate device was reconfigured or an attacker is announcing a forged mapping.',
+  ETHER_ARP_MAC_MISMATCH:
+    'The source MAC in the Ethernet header does not match the sender MAC in the ARP payload. Properly formed ARP packets always have these two fields identical.',
+  MAC_MANY_IPS:
+    'A single MAC address is responding to ARP requests for many different IPs. Only a router/gateway should do this; any other device is almost certainly an attacker impersonating the gateway.',
+  GRATUITOUS_ARP:
+    'A gratuitous ARP packet announces "I am IP X" without being asked. Used legitimately on interface-up but is also the standard technique to proactively poison ARP caches.',
+}

@@ -9,6 +9,9 @@ import { AlertsPanel } from '@/components/dashboard/AlertsPanel'
 import { BindingsTable } from '@/components/dashboard/BindingsTable'
 import { ProtocolChart } from '@/components/dashboard/ProtocolChart'
 import { InfoPanel } from '@/components/dashboard/InfoPanel'
+import { TrafficTimeline } from '@/components/dashboard/TrafficTimeline'
+import { ExportButtons } from '@/components/dashboard/ExportButtons'
+import { AttackStatusBanner } from '@/components/dashboard/AttackStatusBanner'
 import { SCENARIO_DESCRIPTIONS } from '@/lib/sniffer-types'
 
 export default function Home() {
@@ -36,6 +39,13 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <ExportButtons
+              alerts={sniffer.alerts}
+              bindings={sniffer.bindings}
+              stats={sniffer.stats}
+              disabled={!sniffer.connected}
+            />
+            <div className="h-6 w-px bg-border mx-1 hidden md:block" />
             <a
               href="https://scapy.readthedocs.io/"
               target="_blank"
@@ -74,6 +84,9 @@ export default function Home() {
           onThresholdChange={sniffer.setThreshold}
         />
 
+        {/* Attack status banner (only shows when running) */}
+        <AttackStatusBanner alerts={sniffer.alerts} running={sniffer.running} />
+
         {/* Stats cards row */}
         <StatsCards stats={sniffer.stats} running={sniffer.running} />
 
@@ -86,6 +99,9 @@ export default function Home() {
             <AlertsPanel alerts={sniffer.alerts} />
           </div>
         </div>
+
+        {/* Traffic timeline (full width) */}
+        <TrafficTimeline timeline={sniffer.timeline} running={sniffer.running} />
 
         {/* Bottom row: bindings + protocol chart + info */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
