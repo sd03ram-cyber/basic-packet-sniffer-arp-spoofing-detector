@@ -72,7 +72,10 @@ export function useSniffer() {
   }, [])
 
   useEffect(() => {
-    const socket = io('/?XTransformPort=3003', {
+    const socketUrl = typeof window !== 'undefined' && window.location.hostname === 'localhost'
+      ? 'http://localhost:3003'
+      : '/?XTransformPort=3003'
+    const socket = io(socketUrl, {
       transports: ['websocket', 'polling'],
       forceNew: true,
       reconnection: true,
